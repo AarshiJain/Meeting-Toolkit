@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<template id="__bundler_thumbnail"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="#0a2626"/><rect x="30" y="24" width="60" height="72" rx="2" fill="#bfe3e0"/><text x="60" y="64" font-size="14" text-anchor="middle" fill="#0a2626">📖</text></svg></template>
+<helmet>
+  <style>
+    @keyframes hintPulse { 0%,100% { opacity:.35 } 50% { opacity:.9 } }
+    body { margin:0; overscroll-behavior:none; }
+  </style>
+</helmet>
+<div
+  style="width:100vw;height:100vh;background:radial-gradient(ellipse at center, #123c3c 0%, #0a2626 70%, #071b1b 100%);display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;position:relative;"
+  onPointerDown="{{ onPointerDown }}"
+  onPointerMove="{{ onPointerMove }}"
+  onPointerUp="{{ onPointerUp }}"
+  onPointerCancel="{{ onPointerUp }}"
+>
+  <div style="{{ stageStyle }}">
+    <div style="{{ wrapperStyle }}">
+      <div style="{{ leftStaticStyle }}"></div>
+      <div style="{{ rightStaticStyle }}"></div>
+      <sc-if value="{{ hasLeaf }}" hint-placeholder-val="{{ false }}">
+        <div style="{{ leafStyle }}">
+          <div style="{{ leafFrontStyle }}"></div>
+          <div style="{{ leafBackStyle }}"></div>
+        </div>
+      </sc-if>
+      <div style="{{ spineShadowStyle }}"></div>
+    </div>
+  </div>
+  <sc-if value="{{ showHint }}" hint-placeholder-val="{{ false }}">
+    <div style="position:absolute;bottom:28px;left:50%;transform:translateX(-50%);color:#bfe3e0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;animation:hintPulse 2.4s ease-in-out infinite;pointer-events:none;">
+      Swipe to turn
+    </div>
+  </sc-if>
+  <div style="position:absolute;bottom:24px;right:24px;display:flex;gap:10px;z-index:30;" onPointerDown="{{ stopProp }}" onPointerUp="{{ stopProp }}" onPointerMove="{{ stopProp }}">
+    <button onClick="{{ onRestart }}" title="Restart" style="width:44px;height:44px;border-radius:50%;border:1px solid rgba(191,227,224,.25);background:rgba(10,38,38,.6);color:#bfe3e0;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:{{ restartOpacity }};pointer-events:{{ restartPointer }};">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>
+    </button>
+    <button onClick="{{ onPrev }}" title="Previous" style="width:44px;height:44px;border-radius:50%;border:1px solid rgba(191,227,224,.25);background:rgba(10,38,38,.6);color:#bfe3e0;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:{{ prevOpacity }};pointer-events:{{ prevPointer }};">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+    </button>
+    <button onClick="{{ onNext }}" title="Next" style="width:44px;height:44px;border-radius:50%;border:1px solid rgba(191,227,224,.25);background:rgba(10,38,38,.6);color:#bfe3e0;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:{{ nextOpacity }};pointer-events:{{ nextPointer }};">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+    </button>
+  </div>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const NUM_PAGES = 74;
+const PAGE_ASPECT = 600 / 847;
+
+function pageSrc(n) {
+  if (!n || n < 1 || n > NUM_PAGES) return null;
+  return `assets/page-${String(n).padStart(2, '0')}.jpg`;
+}
+function leftOf(s) { return s === 0 ? null : 2 * s; }
+function rightOf(s, last) { if (s === 0) return 1; const r = 2 * s + 1; return r <= NUM_PAGES ? r : null; }
+
+class Component extends DCLogic {
+  state = {
+    spread: 0,
+    vw: 1200, vh: 800,
+    hasLeaf: false,
+    leafFront: null, leafBack: null, leafAngle: 0,
+    leftSrc: pageSrc(null), rightSrc: pageSrc(1),
+    shift: 0,
+    dragging: false, dragDir: null, dragStartX: 0, dragMoved: false,
+    settling: false,
+    showHint: true,
+  };
+
+  componentDidMount() {
+    this.lastSpreadCount = this.lastSpread();
+    this.measure();
+    this.applySpread(0);
+    this._onResize = () => {
+      this.measure();
+      if (!this.state.hasLeaf && !this.state.settling) this.applySpread(this.state.spread);
+    };
+    window.addEventListener('resize', this._onResize);
+    for (let i = 1; i <= NUM_PAGES; i++) { const im = new Image(); im.src = pageSrc(i); }
+  }
+  componentWillUnmount() {
+    window.removeEventListener('resize', this._onResize);
+  }
+
+  lastSpread() {
+    let s = 0;
+    while (leftOf(s + 1) !== null && leftOf(s + 1) <= NUM_PAGES) s++;
+    return s;
+  }
+
+  measure() {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    this.setState({ vw, vh });
+  }
+
+  dims() {
+    const last = this.lastSpread();
+    const maxH = window.innerHeight * 0.92;
+    const maxW = window.innerWidth * 0.94;
+    let h = maxH;
+    let singleW = h * PAGE_ASPECT;
+    if (singleW * 2 > maxW) {
+      singleW = maxW / 2;
+      h = singleW / PAGE_ASPECT;
+    }
+    return { h, singleW, spreadW: singleW * 2, last };
+  }
+
+  shiftFor(s, last, singleW) {
+    if (s === 0) return -singleW / 2;
+    if (s === last && rightOf(s) === null) return singleW / 2;
+    return 0;
+  }
+
+  applySpread(s) {
+    const { last, singleW } = this.dims();
+    this.setState({
+      spread: s,
+      leftSrc: pageSrc(leftOf(s)),
+      rightSrc: pageSrc(rightOf(s)),
+      shift: this.shiftFor(s, last, singleW),
+      hasLeaf: false,
+      showHint: false,
+    });
+  }
+
+  beginFlip(dir) {
+    const { spread } = this.state;
+    const { last } = this.dims();
+    const target = dir === 'fwd' ? spread + 1 : spread - 1;
+    if (target < 0 || target > last) return false;
+    let front, back;
+    if (dir === 'fwd') {
+      front = rightOf(spread);
+      back = leftOf(target);
+    } else {
+      front = rightOf(target);
+      back = leftOf(spread);
+    }
+    const { singleW } = this.dims();
+    this.setState({
+      hasLeaf: true,
+      leafFront: pageSrc(front),
+      leafBack: pageSrc(back),
+      leafAngle: dir === 'fwd' ? 0 : -180,
+      leftSrc: dir === 'fwd' ? this.state.leftSrc : pageSrc(leftOf(target)),
+      rightSrc: dir === 'fwd' ? pageSrc(rightOf(target)) : this.state.rightSrc,
+      shift: this.shiftFor(spread, this.dims().last, singleW),
+      dragDir: dir,
+      dragTarget: target,
+      dragging: true,
+      settling: false,
+      showHint: false,
+    });
+    return true;
+  }
+
+  onPointerDown = (e) => {
+    if (this.state.settling) return;
+    this._down = { x: e.clientX, y: e.clientY };
+    this.setState({ dragMoved: false });
+  };
+
+  onPointerMove = (e) => {
+    if (!this._down || this.state.settling) return;
+    const dx = e.clientX - this._down.x;
+    if (Math.abs(dx) < 4) return;
+    if (!this.state.hasLeaf) {
+      const dir = dx < 0 ? 'fwd' : 'back';
+      const ok = this.beginFlip(dir);
+      if (!ok) { this._down = null; return; }
+    }
+    this.setState({ dragMoved: true });
+    const { singleW, last } = this.dims();
+    const progress = Math.max(0, Math.min(1, Math.abs(dx) / singleW));
+    const dir = this.state.dragDir;
+    const angle = dir === 'fwd' ? -180 * progress : -180 + 180 * progress;
+    const fromShift = this.shiftFor(dir === 'fwd' ? this.state.spread : this.state.dragTarget, last, singleW);
+    const toShift = this.shiftFor(dir === 'fwd' ? this.state.dragTarget : this.state.spread, last, singleW);
+    const shift = fromShift + (toShift - fromShift) * progress;
+    this._progress = progress;
+    this.setState({ leafAngle: angle, shift });
+  };
+
+  onPointerUp = () => {
+    if (!this._down) return;
+    const wasTap = !this.state.dragMoved;
+    this._down = null;
+    if (wasTap) {
+      if (!this.state.hasLeaf) {
+        const { last } = this.dims();
+        const dir = this.state.spread < last ? 'fwd' : 'back';
+        this.turn(dir);
+      }
+      return;
+    }
+    if (!this.state.hasLeaf) return;
+    const commitIt = (this._progress || 0) > 0.4;
+    this.commit(commitIt ? 1 : 0);
+  };
+
+  turn(dir) {
+    if (this.state.hasLeaf || this.state.settling) return;
+    if (!this.beginFlip(dir)) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => this.commit(1)));
+  }
+
+  onNext = () => this.turn('fwd');
+  onPrev = () => this.turn('back');
+  onRestart = () => {
+    if (this.state.hasLeaf || this.state.settling) return;
+    this.applySpread(0);
+  };
+
+  commit(finalProgress) {
+    const { dragDir, dragTarget, spread } = this.state;
+    const { singleW, last } = this.dims();
+    const angle = finalProgress === 1
+      ? (dragDir === 'fwd' ? -180 : 0)
+      : (dragDir === 'fwd' ? 0 : -180);
+    const targetSpread = finalProgress === 1 ? dragTarget : spread;
+    const shift = this.shiftFor(targetSpread, last, singleW);
+    this.setState({ dragging: false, settling: true, leafAngle: angle, shift });
+    clearTimeout(this._settleTimer);
+    this._settleTimer = setTimeout(() => {
+      this.applySpread(targetSpread);
+      this.setState({ settling: false });
+    }, 520);
+  }
+
+  renderVals() {
+    const { h, singleW, spreadW } = this.dims();
+    const {
+      leftSrc, rightSrc, leafFront, leafBack, leafAngle, shift, hasLeaf, dragging, settling,
+    } = this.state;
+
+    const imgLayer = (src) => src
+      ? `background-image:url('${src}');background-size:cover;background-position:center;`
+      : `background:linear-gradient(135deg,#e8f7f5,#dcf0ee);`;
+
+    const transitionTransform = dragging ? 'none' : 'transform .52s cubic-bezier(.22,.61,.36,1)';
+    const transitionOpacity = 'opacity .4s ease';
+
+    return {
+      hasLeaf,
+      showHint: this.state.showHint,
+      onPointerDown: this.onPointerDown,
+      onPointerMove: this.onPointerMove,
+      onPointerUp: this.onPointerUp,
+      stageStyle: `width:${spreadW}px;height:${h}px;perspective:3400px;position:relative;`,
+      wrapperStyle: `position:absolute;inset:0;transform:translateX(${shift}px);${transitionTransform};transform-style:preserve-3d;`,
+      leftStaticStyle: `position:absolute;left:0;top:0;width:${singleW}px;height:${h}px;${imgLayer(leftSrc)}opacity:${leftSrc ? 1 : 0};${transitionOpacity};box-shadow:0 18px 60px rgba(0,0,0,.45);border-radius:2px 0 0 2px;`,
+      rightStaticStyle: `position:absolute;left:${singleW}px;top:0;width:${singleW}px;height:${h}px;${imgLayer(rightSrc)}opacity:${rightSrc ? 1 : 0};${transitionOpacity};box-shadow:0 18px 60px rgba(0,0,0,.45);border-radius:0 2px 2px 0;`,
+      leafStyle: `position:absolute;left:${singleW}px;top:0;width:${singleW}px;height:${h}px;transform-style:preserve-3d;transform-origin:0% 50%;transform:rotateY(${leafAngle}deg);${transitionTransform};z-index:20;box-shadow:0 10px 40px rgba(0,0,0,.5);`,
+      leafFrontStyle: `position:absolute;inset:0;backface-visibility:hidden;${imgLayer(leafFront)}border-radius:0 2px 2px 0;`,
+      leafBackStyle: `position:absolute;inset:0;backface-visibility:hidden;transform:rotateY(180deg);${imgLayer(leafBack)}border-radius:2px 0 0 2px;`,
+      spineShadowStyle: `position:absolute;left:${singleW - 14}px;top:0;width:28px;height:${h}px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.35),transparent);pointer-events:none;z-index:15;opacity:${hasLeaf ? 0 : 1};`,
+      stopProp: (e) => e.stopPropagation(),
+      onPrev: this.onPrev,
+      onNext: this.onNext,
+      onRestart: this.onRestart,
+      prevOpacity: (this.state.spread === 0 || hasLeaf) ? 0.3 : 1,
+      prevPointer: (this.state.spread === 0 || hasLeaf) ? 'none' : 'auto',
+      nextOpacity: (this.state.spread === this.dims().last || hasLeaf) ? 0.3 : 1,
+      nextPointer: (this.state.spread === this.dims().last || hasLeaf) ? 'none' : 'auto',
+      restartOpacity: (this.state.spread === 0 || hasLeaf) ? 0.3 : 1,
+      restartPointer: (this.state.spread === 0 || hasLeaf) ? 'none' : 'auto',
+    };
+  }
+}
+
+</script>
+</body>
+</html>
